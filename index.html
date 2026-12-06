@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="コラージュ">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#121214">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>コラージュ工房</title>
+<style>
+/* VOICE: 静かで正確な道具。写真が主役、UIは脇役
+   IDEA: 暗室の作業台に置いたライトテーブル
+   PICTURE: 中央のコラージュそのもの
+   COLOUR/TYPE: 墨色の台＋白いキャンバス＋朱の差し色／ヒラギノ角ゴ
+   LAYOUT: 縦持ち=キャンバス上・道具下、横持ち=キャンバス左・道具右 */
+:root{color-scheme:light dark;--bg:light-dark(#e9e8e4,#121214);--panel:light-dark(#fbfaf7,#1c1c1f);--line:light-dark(#d8d6d0,#2d2d32);--ink:light-dark(#1b1b1d,#f2f1ee);--mute:light-dark(#6d6b66,#9a98a1);--chip:light-dark(#efede8,#28282d);--acc:#ff5b2e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button{font:inherit;color:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{font-weight:700;font-size:17px;margin-right:auto;white-space:nowrap}
+.brand small{font-weight:400;color:var(--mute);font-size:12px;margin-left:6px}
+.hb{min-height:44px;min-width:44px;padding:0 12px;border:0;border-radius:12px;background:var(--chip);white-space:nowrap}
+.hb:disabled{opacity:.35}
+.hb.pri{background:var(--acc);color:#fff;font-weight:700}
+@media (max-width:560px){.brand small,.hb .t{display:none}}
+</style>
+<div id="app">
+<header>
+  <div class="brand">コラージュ工房<small>無料・広告なし・端末内で完結</small></div>
+  <button class="hb" id="bAdd">＋<span class="t"> 写真</span></button>
+  <button class="hb" id="bUndo" aria-label="元に戻す">↶</button>
+  <button class="hb" id="bRedo" aria-label="やり直す">↷</button>
+  <button class="hb" id="bNew">新規</button>
+  <button class="hb pri" id="bExp">書き出し</button>
+</header>
+
+<style>
+#wrap{position:relative;overflow:hidden;touch-action:none}
+#stage{position:absolute;box-shadow:0 10px 40px rgba(0,0,0,.28);touch-action:none}
+.cell{position:absolute;overflow:hidden;background:light-dark(#dcdad4,#3a3a40);touch-action:none}
+.cell img{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;-webkit-user-drag:none;max-width:none}
+.cell .ph{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:4px;color:light-dark(#77746d,#a9a7af);font-size:13px;pointer-events:none}
+.cell .ph b{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:light-dark(#fff,#4a4a51);font-size:22px;font-weight:400}
+.cell.sel::after{content:"";position:absolute;inset:0;border:3px solid var(--acc);border-radius:inherit;pointer-events:none}
+.cell.drop::after{content:"";position:absolute;inset:0;background:rgba(255,91,46,.3);border:3px dashed #fff;border-radius:inherit}
+.dv{position:absolute;z-index:3;touch-action:none;display:grid;place-items:center}
+.dv i{display:block;background:#fff;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.45)}
+.dv.v i{width:6px;height:min(44px,60%)}.dv.h i{height:6px;width:min(44px,60%)}
+.txt{position:absolute;z-index:4;transform:translate(-50%,-50%);white-space:pre;line-height:1.25;padding:.3em .55em;border-radius:.35em;touch-action:none;text-align:center}
+.txt.sel{outline:2px dashed var(--acc);outline-offset:2px}
+#cbar{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:6;display:none;gap:4px;padding:5px;border-radius:16px;background:rgba(24,24,27,.92);color:#fff;max-width:calc(100% - 20px);overflow-x:auto;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#cbar.on{display:flex}
+#cbar button{flex:none;min-height:44px;padding:0 11px;border:0;border-radius:11px;background:transparent;color:#fff;font-size:14px;white-space:nowrap}
+#cbar button:active{background:rgba(255,255,255,.14)}
+#cbar .x{color:#ffb39e}
+#ghost{position:fixed;left:0;top:0;width:84px;height:84px;border-radius:12px;background-size:cover;background-position:center;box-shadow:0 8px 28px rgba(0,0,0,.5);pointer-events:none;z-index:50;display:none;border:2px solid #fff}
+</style>
+<main id="wrap">
+  <div id="stage"></div>
+  <div id="cbar">
+    <button data-cb="pick">写真を選ぶ</button><button data-cb="rot">回転</button><button data-cb="flip">反転</button><button data-cb="adj">補正</button><button data-cb="fit">位置リセット</button><button data-cb="sr">左右に分割</button><button data-cb="sc">上下に分割</button><button data-cb="clr">写真を外す</button><button data-cb="del" class="x">枠を削除</button><button data-cb="close" aria-label="閉じる">✕</button>
+  </div>
+</main>
+
+<style>
+#side{background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column}
+#tray{display:flex;gap:8px;padding:10px 12px;overflow-x:auto;touch-action:pan-x;border-bottom:1px solid var(--line);min-height:84px;align-items:center}
+.th{position:relative;flex:none;width:64px;height:64px;border-radius:10px;background:var(--chip) center/cover no-repeat;border:0;touch-action:pan-x}
+.th.add{display:grid;place-items:center;font-size:24px;color:var(--mute);border:2px dashed var(--line);background:transparent}
+.th .n{position:absolute;right:3px;bottom:3px;min-width:18px;height:18px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;display:grid;place-items:center;padding:0 4px}
+.th .del{position:absolute;right:-6px;top:-6px;width:26px;height:26px;border-radius:50%;background:#e5383b;color:#fff;font-size:14px;display:grid;place-items:center}
+.tray-hint{color:var(--mute);font-size:13px;white-space:nowrap}
+.tray-tool{flex:none;margin-left:auto;min-height:40px;padding:0 12px;border:0;border-radius:10px;background:var(--chip);font-size:13px}
+#tabs{display:flex;gap:2px;padding:6px 8px 0;overflow-x:auto}
+#tabs button{flex:1 0 auto;min-height:44px;padding:0 12px;border:0;border-radius:10px 10px 0 0;background:transparent;color:var(--mute);font-size:14px;white-space:nowrap}
+#tabs button.on{color:var(--ink);font-weight:700;box-shadow:inset 0 -3px 0 var(--acc)}
+#panel{height:236px;overflow-y:auto;padding:12px 14px 16px;-webkit-overflow-scrolling:touch}
+@media (min-aspect-ratio:5/4) and (min-width:820px){
+  #app{grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr)}
+  header{grid-column:1/-1}
+  #side{grid-column:2;grid-row:2;border-top:0;border-left:1px solid var(--line);min-height:0}
+  #tray{flex-wrap:wrap;overflow-y:auto;max-height:240px;touch-action:auto}
+  #tray .th{touch-action:none}
+  #panel{flex:1;height:auto}
+}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.lbl{font-size:13px;color:var(--mute);width:100%}
+.chip{min-height:40px;min-width:44px;padding:0 12px;border:1.5px solid transparent;border-radius:10px;background:var(--chip);font-size:14px}
+.chip.on{border-color:var(--acc);color:var(--acc);font-weight:700}
+.btn{min-height:44px;padding:0 14px;border:0;border-radius:11px;background:var(--chip);font-size:14px}
+.btn.pri{background:var(--acc);color:#fff;font-weight:700}
+.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin-bottom:12px}
+.tp{aspect-ratio:1;border:1.5px solid transparent;border-radius:10px;background:var(--chip);display:grid;place-items:center;padding:4px}
+.tp.on{border-color:var(--acc)}
+.tp svg{width:100%;height:100%}
+.tp rect{fill:light-dark(#9a978f,#8a8892)}.tp.on rect{fill:var(--acc)}
+.sl{display:grid;grid-template-columns:5.5em minmax(0,1fr) 3em;align-items:center;gap:8px;min-height:44px;font-size:14px}
+.sl output{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.sw{width:40px;height:40px;border-radius:50%;border:2px solid var(--line);padding:0}
+.sw.on{outline:3px solid var(--acc);outline-offset:2px}
+input[type=color]{width:44px;height:40px;border:0;background:none;padding:0}
+textarea{width:100%;font:16px/1.4 inherit;font-family:inherit;padding:10px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical;-webkit-user-select:text;user-select:text}
+.empty{color:var(--mute);font-size:14px;margin:8px 0}
+.ri{display:inline-block;border:2px solid currentColor;border-radius:2px;margin-right:6px;vertical-align:-2px}
+</style>
+<aside id="side">
+  <div id="tray"></div>
+  <nav id="tabs">
+    <button data-tab="layout">レイアウト</button><button data-tab="ratio">比率</button><button data-tab="frame">枠・背景</button><button data-tab="adjust">補正</button><button data-tab="text">文字</button>
+  </nav>
+  <div id="panel"></div>
+</aside>
+</div>
+
+<style>
+.modal{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:20px}
+.modal.on{display:flex}
+.card{background:var(--panel);border-radius:18px;padding:20px;width:min(460px,100%);max-height:100%;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.card h2{margin:0 0 12px;font-size:20px}
+.card p{margin:0 0 12px;color:var(--mute);font-size:14px}
+#outImg{display:block;max-width:100%;max-height:52vh;margin:0 auto 12px;border-radius:6px;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;pointer-events:auto}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);opacity:0;z-index:60;background:rgba(20,20,22,.94);color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;transition:.25s;pointer-events:none;max-width:90vw;text-align:center}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+<div class="modal" id="mExp"><div class="card">
+  <h2>書き出し</h2>
+  <div class="row"><span class="lbl">サイズ（長辺）</span>
+    <button class="chip" data-xs="2048">標準 2048px</button><button class="chip" data-xs="3072">高画質 3072px</button><button class="chip" data-xs="4000">最高 4000px</button></div>
+  <div class="row"><span class="lbl">形式</span>
+    <button class="chip" data-xf="jpeg">JPEG（軽い）</button><button class="chip" data-xf="png">PNG（劣化なし）</button></div>
+  <div class="row"><button class="btn pri" id="xGo">画像を作成</button><button class="btn" data-close>閉じる</button></div>
+</div></div>
+<div class="modal" id="mOut"><div class="card">
+  <h2>できあがり</h2>
+  <img id="outImg" alt="書き出したコラージュ">
+  <p>「保存」を押すと共有シートが開き、「画像を保存」で写真アプリに入ります。うまくいかない場合は画像を長押しして保存してください。</p>
+  <div class="row"><button class="btn pri" id="oShare">保存</button><button class="btn" data-close>閉じる</button></div>
+</div></div>
+<div id="ghost"></div>
+<div id="toast"></div>
+<input type="file" id="fi" accept="image/*" multiple hidden>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const uid=()=>Math.random().toString(36).slice(2,9);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- レイアウト木 ---------- */
+const TPL={
+1:['L'],
+2:['r(L,L)','c(L,L)','r.64(L,L)','c.64(L,L)','r.36(L,L)','c.36(L,L)'],
+3:['r(L,L,L)','c(L,L,L)','r(L,c(L,L))','r(c(L,L),L)','c(L,r(L,L))','c(r(L,L),L)','r.62(L,c(L,L))','c.62(L,r(L,L))'],
+4:['c(r(L,L),r(L,L))','r(L,L,L,L)','c(L,L,L,L)','r.62(L,c(L,L,L))','c.62(L,r(L,L,L))','c.38(r(L,L,L),L)','r.38(c(L,L,L),L)','c(L,r(L,L),L)','r(L,c(L,L),L)'],
+5:['c(r(L,L),r(L,L,L))','c(r(L,L,L),r(L,L))','r(c(L,L),L,c(L,L))','c(r(L,L),L,r(L,L))','r.6(L,c(L,L,L,L))','c.6(L,r(L,L,L,L))','r(c(L,L),c(L,L,L))'],
+6:['c(r(L,L,L),r(L,L,L))','r(c(L,L,L),c(L,L,L))','c(r(L,L),r(L,L),r(L,L))','c.62(r.66(L,c(L,L)),r(L,L,L))','c.6(L,r(L,L,L,L,L))','r(c(L,L),c(L,L),c(L,L))'],
+7:['c(r(L,L,L),r(L,L,L,L))','c(r(L,L),r(L,L,L),r(L,L))','c.5(L,r(c(L,L),c(L,L),c(L,L)))','r(c(L,L,L),L,c(L,L,L))'],
+8:['c(r(L,L,L,L),r(L,L,L,L))','r(c(L,L,L,L),c(L,L,L,L))','c(r(L,L,L),r(L,L),r(L,L,L))','c.55(r(L,L),r(L,L,L,L,L,L))'],
+9:['c(r(L,L,L),r(L,L,L),r(L,L,L))','c.55(r.66(L,c(L,L)),r(L,L,L,L,L,L))','c(r(L,L),r(L,L,L,L,L),r(L,L))']
+};
+function autoGrid(n){const cols=Math.ceil(Math.sqrt(n)),rows=Math.ceil(n/cols),base=Math.floor(n/rows),ex=n%rows,out=[];
+  for(let i=0;i<rows;i++){const k=base+(i<ex?1:0);out.push(k===1?'L':'r('+Array(k).fill('L').join(',')+')')}
+  return rows===1?out[0]:'c('+out.join(',')+')'}
+function tplFor(n){return n<=9?TPL[n][0]:autoGrid(n)}
+function seq(d,k,r){if(k.length===1)return k[0];return{id:uid(),k:'S',d,r:r??1/k.length,a:k[0],b:seq(d,k.slice(1),null)}}
+function parse(str){let i=0;const nd=()=>{if(str[i]==='L'){i++;return{id:uid(),k:'L'}}const d=str[i++];let num='';while(/[0-9.]/.test(str[i]))num+=str[i++];i++;const k=[];for(;;){k.push(nd());if(str[i]===','){i++;continue}i++;break}return seq(d,k,num?parseFloat(num):null)};return nd()}
+const leaves=(n,o=[])=>(n.k==='L'?o.push(n):(leaves(n.a,o),leaves(n.b,o)),o);
+const gc=(n,d)=>n.k==='L'?0:n.d===d?gc(n.a,d)+gc(n.b,d)+1:Math.max(gc(n.a,d),gc(n.b,d));
+function lay(n,x,y,w,h,g,L,SP){
+  if(n.k==='L'){L.push({id:n.id,x,y,w,h});return}
+  const ga=gc(n.a,n.d),gb=gc(n.b,n.d);
+  if(n.d==='r'){const av=w-(ga+gb+1)*g,wa=ga*g+n.r*av;lay(n.a,x,y,wa,h,g,L,SP);SP&&SP.push({n,x,y,w,h,ga,gb,pos:x+wa+g/2});lay(n.b,x+wa+g,y,w-wa-g,h,g,L,SP)}
+  else{const av=h-(ga+gb+1)*g,ha=ga*g+n.r*av;lay(n.a,x,y,w,ha,g,L,SP);SP&&SP.push({n,x,y,w,h,ga,gb,pos:y+ha+g/2});lay(n.b,x,y+ha+g,w,h-ha-g,g,L,SP)}
+}
+function replaceNode(n,id,nn){if(n.id===id)return nn;if(n.k==='S'){n.a=replaceNode(n.a,id,nn);n.b=replaceNode(n.b,id,nn)}return n}
+function parentOf(n,id){if(n.k!=='S')return null;if(n.a.id===id||n.b.id===id)return n;return parentOf(n.a,id)||parentOf(n.b,id)}
+
+/* ---------- 状態 ---------- */
+const RATIOS=[['1:1',1,1],['4:5',4,5],['3:4',3,4],['2:3',2,3],['9:16',9,16],['4:3',4,3],['3:2',3,2],['16:9',16,9],['A4縦',1,1.4142],['A4横',1.4142,1]];
+const BGS=['#ffffff','#f3eee5','#e6ddd0','#d8e0e6','#f5d6d0','#cfe0d2','#2f3e46','#5b2333','#111111'];
+const FONTS={g:'"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif',m:'"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif',r:'"Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif',e:'"Avenir Next","Helvetica Neue",Arial,sans-serif'};
+const FNAME={g:'ゴシック',m:'明朝',r:'丸ゴシック',e:'欧文'};
+const TCOL=['#ffffff','#111111','#ff5b2e','#f2c14e','#3a86ff','#2a9d8f','#e5383b','#b8a1ff'];
+const PRE={none:{n:'オリジナル'},vivid:{n:'ビビッド',s:.35,c:.12},warm:{n:'あたたか',w:.45,s:.05},cool:{n:'ひんやり',w:-.45},fade:{n:'フェード',fade:1,c:-.08,s:-.1},film:{n:'フィルム',fade:.7,w:.25,s:-.18,c:.06},mono:{n:'モノクロ',mono:1,c:.1},noir:{n:'ノワール',mono:1,c:.45,b:-.05},sepia:{n:'セピア',sepia:1}};
+function fresh(){const t='c(r(L,L),r(L,L))';return{ratio:[1,1],gap:.02,pad:.02,rad:0,bg:'#ffffff',tpl:t,tree:parse(t),cells:{},pool:[],pm:{},texts:[]}}
+let S=fresh();
+const P=new Map();            // 写真データ（元画像とプレビュー）
+let SEL=null,TSEL=null,TAB='layout',tplN=4,delMode=false,pickTarget=null;
+let UND=[],RED=[];
+const cell=id=>S.cells[id]||(S.cells[id]={p:null,z:1,cx:.5,cy:.5});
+const PM=id=>S.pm[id]||(S.pm[id]={rot:0,flip:false,b:0,c:0,s:0,w:0,p:'none'});
+const hasPhoto=c=>c&&c.p&&P.has(c.p);
+function snap(){UND.push(JSON.stringify(S));if(UND.length>80)UND.shift();RED=[]}
+function commit(){render();renderPanel();renderTray();saveSoon()}
+function undo(){if(!UND.length)return;RED.push(JSON.stringify(S));S=JSON.parse(UND.pop());SEL=TSEL=null;commit()}
+function redo(){if(!RED.length)return;UND.push(JSON.stringify(S));S=JSON.parse(RED.pop());SEL=TSEL=null;commit()}
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2200)}
+
+/* ---------- 画像処理 ---------- */
+const loadImg=url=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+function dims(pid){const p=P.get(pid),m=PM(pid);return m.rot%180?[p.oh,p.ow]:[p.ow,p.oh]}
+function rotCanvas(img,rot,flip,max){
+  const ow=img.naturalWidth,oh=img.naturalHeight,k=Math.min(1,max/Math.max(ow,oh)),dw=Math.round(ow*k),dh=Math.round(oh*k);
+  const sw=rot%180?dh:dw,sh=rot%180?dw:dh,cv=document.createElement('canvas');cv.width=sw;cv.height=sh;
+  const x=cv.getContext('2d');x.translate(sw/2,sh/2);x.rotate(rot*Math.PI/180);if(flip)x.scale(-1,1);x.drawImage(img,-dw/2,-dh/2,dw,dh);return cv}
+function eff(m){const p=PRE[m.p]||{};return{b:m.b/250+(p.b||0),c:m.c/200+(p.c||0),s:m.s/100+(p.s||0),w:m.w/100+(p.w||0),fade:p.fade||0,mono:p.mono||0,sepia:p.sepia||0}}
+function filt(ctx,w,h,m){
+  const f=eff(m);if(!f.b&&!f.c&&!f.s&&!f.w&&!f.fade&&!f.mono&&!f.sepia)return;
+  const im=ctx.getImageData(0,0,w,h),d=im.data,B=1+f.b,C=1+f.c,Sa=1+f.s,W=f.w*38,fd=f.fade;
+  for(let i=0;i<d.length;i+=4){
+    let r=d[i]*B,g=d[i+1]*B,b=d[i+2]*B;
+    r=(r-128)*C+128;g=(g-128)*C+128;b=(b-128)*C+128;
+    const l=.299*r+.587*g+.114*b;
+    if(f.mono){r=g=b=l}else{r=l+(r-l)*Sa;g=l+(g-l)*Sa;b=l+(b-l)*Sa}
+    if(f.sepia){const R=r,G=g,Bb=b;r=.393*R+.769*G+.189*Bb;g=.349*R+.686*G+.168*Bb;b=.272*R+.534*G+.131*Bb}
+    r+=W;b-=W;
+    if(fd){r=r*(1-.16*fd)+28*fd;g=g*(1-.16*fd)+26*fd;b=b*(1-.16*fd)+30*fd}
+    d[i]=r;d[i+1]=g;d[i+2]=b}
+  ctx.putImageData(im,0,0)}
+async function addPhoto(blob,id){const src=URL.createObjectURL(blob);const img=await loadImg(src);P.set(id,{id,blob,src,ow:img.naturalWidth,oh:img.naturalHeight});PM(id)}
+function ensure(pid){
+  const p=P.get(pid);if(!p||p.busy)return;const m=PM(pid),bk=m.rot+'|'+m.flip,fk=bk+'|'+[m.b,m.c,m.s,m.w,m.p].join();
+  if(p.fk===fk)return;p.busy=true;
+  (async()=>{try{
+    if(p.bk!==bk){const img=await loadImg(p.src);p.base=rotCanvas(img,m.rot,m.flip,1400);p.bk=bk}
+    const cv=document.createElement('canvas');cv.width=p.base.width;cv.height=p.base.height;const x=cv.getContext('2d');x.drawImage(p.base,0,0);filt(x,cv.width,cv.height,m);
+    const bl=await new Promise(r=>cv.toBlob(r,'image/jpeg',.9));if(p.url)URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(bl);p.fk=fk;
+  }catch(e){p.fk=fk}p.busy=false;render();renderTray()})()}
+function syncPhotos(){S.pool.forEach(ensure)}
+
+/* ---------- 描画 ---------- */
+const wrap=$('#wrap'),stage=$('#stage');
+let VW=300,VH=300,LR=new Map(),SI=new Map();
+const cellEls=new Map(),dvEls=new Map(),txEls=new Map();
+function rr(x,X,Y,w,h,r){r=Math.min(r,w/2,h/2);x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+w,Y,X+w,Y+h,r);x.arcTo(X+w,Y+h,X,Y+h,r);x.arcTo(X,Y+h,X,Y,r);x.arcTo(X,Y,X+w,Y,r);x.closePath()}
+function imgBox(c,rect){const[iw,ih]=dims(c.p),s=Math.max(rect.w/iw,rect.h/ih)*c.z,dw=iw*s,dh=ih*s;
+  const hx=rect.w/2/dw,hy=rect.h/2/dh;c.cx=clamp(c.cx,hx,1-hx);c.cy=clamp(c.cy,hy,1-hy);return{dw,dh,l:rect.w/2-c.cx*dw,t:rect.h/2-c.cy*dh}}
+function placeImg(id){const el=cellEls.get(id),c=cell(id),r=LR.get(id);if(!el||!r||!hasPhoto(c))return;const b=imgBox(c,r),im=el.firstChild;
+  im.style.width=b.dw+'px';im.style.height=b.dh+'px';im.style.transform=`translate(${b.l}px,${b.t}px)`}
+function render(){
+  syncPhotos();
+  const W=wrap.clientWidth-28,H=wrap.clientHeight-28,[rw,rh]=S.ratio;if(W<20||H<20)return;
+  if(W/H>rw/rh){VH=H;VW=H*rw/rh}else{VW=W;VH=W*rh/rw}
+  Object.assign(stage.style,{width:VW+'px',height:VH+'px',left:(wrap.clientWidth-VW)/2+'px',top:(wrap.clientHeight-VH)/2+'px',background:S.bg});
+  const m=Math.min(VW,VH),g=S.gap*m,p=S.pad*m,rad=S.rad*m,L=[],SP=[];
+  lay(S.tree,p,p,VW-2*p,VH-2*p,g,L,SP);LR=new Map(L.map(r=>[r.id,r]));SI=new Map(SP.map(s=>[s.n.id,s]));
+  const seen=new Set();
+  for(const r of L){seen.add(r.id);let el=cellEls.get(r.id);
+    if(!el){el=document.createElement('div');el.className='cell';el.dataset.id=r.id;el.innerHTML='<img alt="" draggable="false"><div class="ph"><b>＋</b>写真</div>';stage.appendChild(el);cellEls.set(r.id,el)}
+    Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',borderRadius:Math.min(rad,r.w/2,r.h/2)+'px'});
+    el.classList.toggle('sel',SEL===r.id);
+    const c=cell(r.id),im=el.firstChild,ph=el.lastChild,ok=hasPhoto(c)&&P.get(c.p).url;
+    im.style.display=ok?'':'none';ph.style.display=hasPhoto(c)?'none':'';
+    if(ok){const u=P.get(c.p).url;if(im.getAttribute('src')!==u)im.src=u;placeImg(r.id)}}
+  for(const[id,el]of cellEls)if(!seen.has(id)){el.remove();cellEls.delete(id)}
+  const showDv=TAB==='layout'||SEL,dseen=new Set();
+  if(showDv)for(const s of SP){dseen.add(s.n.id);let el=dvEls.get(s.n.id);
+    if(!el){el=document.createElement('div');el.innerHTML='<i></i>';el.dataset.sid=s.n.id;stage.appendChild(el);dvEls.set(s.n.id,el)}
+    el.className='dv '+(s.n.d==='r'?'v':'h');
+    Object.assign(el.style,s.n.d==='r'?{left:s.pos-16+'px',top:s.y+'px',width:'32px',height:s.h+'px'}:{left:s.x+'px',top:s.pos-16+'px',width:s.w+'px',height:'32px'})}
+  for(const[id,el]of dvEls)if(!dseen.has(id)){el.remove();dvEls.delete(id)}
+  const tseen=new Set();
+  for(const t of S.texts){tseen.add(t.id);let el=txEls.get(t.id);
+    if(!el){el=document.createElement('div');el.className='txt';el.dataset.tid=t.id;stage.appendChild(el);txEls.set(t.id,el)}
+    el.textContent=t.t||' ';
+    Object.assign(el.style,{left:t.x*VW+'px',top:t.y*VH+'px',fontSize:t.s*VW+'px',color:t.col,fontFamily:FONTS[t.f],fontWeight:t.bold?700:400,
+      background:t.bg==='w'?'rgba(255,255,255,.9)':t.bg==='k'?'rgba(0,0,0,.72)':'transparent',textShadow:t.sh&&t.bg==='n'?'0 .04em .18em rgba(0,0,0,.45)':'none'});
+    el.classList.toggle('sel',TSEL===t.id)}
+  for(const[id,el]of txEls)if(!tseen.has(id)){el.remove();txEls.delete(id)}
+  $('#cbar').classList.toggle('on',!!SEL&&LR.has(SEL));
+  $('#bUndo').disabled=!UND.length;$('#bRedo').disabled=!RED.length;
+}
+new ResizeObserver(()=>render()).observe(wrap);
+
+/* ---------- 写真トレイ ---------- */
+function usedCount(pid){let n=0;for(const l of leaves(S.tree))if(S.cells[l.id]?.p===pid)n++;return n}
+function renderTray(){
+  const ph=S.pool.filter(id=>P.has(id));
+  let h='<button class="th add" data-tr="add" aria-label="写真を追加">＋</button>';
+  h+=ph.map(id=>{const p=P.get(id),n=usedCount(id);return`<button class="th" data-pid="${esc(id)}" style="${p.url?`background-image:url(${p.url})`:''}">${n?`<span class="n">${n}</span>`:''}${delMode?'<span class="del">✕</span>':''}</button>`}).join('');
+  h+=ph.length?`<button class="tray-tool" data-tr="del">${delMode?'完了':'整理'}</button>`:'<span class="tray-hint">写真を追加すると自動で並びます。下へドラッグして枠に入れられます</span>';
+  $('#tray').innerHTML=h}
+
+/* ---------- パネル ---------- */
+function thumb(str){const[rw,rh]=S.ratio,k=Math.min(56/rw,56/rh),w=rw*k,h=rh*k,L=[];lay(parse(str),2.5,2.5,w-5,h-5,2.5,L);
+  return`<svg viewBox="0 0 ${w} ${h}" style="max-width:${w}px;max-height:${h}px">${L.map(r=>`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="1.5"/>`).join('')}</svg>`}
+function slider(k,label,min,max,step,val,unit=''){return`<label class="sl"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${val}"><output>${Math.round(val)}${unit}</output></label>`}
+function selPhoto(){const c=SEL&&S.cells[SEL];return hasPhoto(c)?c.p:null}
+function renderPanel(){
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===TAB));
+  let h='';
+  if(TAB==='layout'){
+    const list=tplN==='10+'?[10,11,12,13,14,15,16,18,20].map(autoGrid):TPL[tplN];
+    h=`<div class="row"><span class="lbl">枚数でしぼり込み</span>${[1,2,3,4,5,6,7,8,9,'10+'].map(n=>`<button class="chip ${n==tplN?'on':''}" data-act="tn" data-v="${n}">${n}</button>`).join('')}</div>
+    <div class="tpls">${list.map(s=>`<button class="tp ${s===S.tpl?'on':''}" data-act="tpl" data-v="${s}" aria-label="レイアウト">${thumb(s)}</button>`).join('')}</div>
+    <div class="row"><button class="btn" data-act="shuffle">写真をシャッフル</button><button class="btn" data-act="even">線の位置を戻す</button></div>
+    <p class="empty">白い線をドラッグすると枠の大きさを変えられます。枠を選ぶと分割・削除もできます。</p>`}
+  else if(TAB==='ratio'){
+    h=`<div class="row">${RATIOS.map(([n,a,b])=>{const k=18/Math.max(a,b);return`<button class="chip ${S.ratio[0]===a&&S.ratio[1]===b?'on':''}" data-act="ratio" data-v="${a},${b}"><span class="ri" style="width:${a*k}px;height:${b*k}px"></span>${n}</button>`}).join('')}</div>
+    <p class="empty">Instagram投稿は4:5か1:1、ストーリーズや壁紙は9:16、印刷はA4がおすすめです。</p>`}
+  else if(TAB==='frame'){
+    h=slider('gap','間隔',0,8,.1,S.gap*100)+slider('pad','外枠',0,10,.1,S.pad*100)+slider('rad','角丸',0,15,.1,S.rad*100)+
+    `<div class="row" style="margin-top:8px"><span class="lbl">背景色</span>${BGS.map(c=>`<button class="sw ${S.bg===c?'on':''}" style="background:${c}" data-act="bg" data-v="${c}" aria-label="背景色 ${c}"></button>`).join('')}<input type="color" data-k="bgc" value="${S.bg}" aria-label="好きな色"></div>`}
+  else if(TAB==='adjust'){
+    const pid=selPhoto();
+    if(!pid)h='<p class="empty">写真が入った枠をタップすると、その写真を補正できます。</p>';
+    else{const m=PM(pid);
+      h=`<div class="row">${Object.entries(PRE).map(([k,v])=>`<button class="chip ${m.p===k?'on':''}" data-act="pre" data-v="${k}">${v.n}</button>`).join('')}</div>`+
+      slider('fb','明るさ',-100,100,1,m.b)+slider('fc','コントラスト',-100,100,1,m.c)+slider('fs','彩度',-100,100,1,m.s)+slider('fw','色温度',-100,100,1,m.w)+
+      `<div class="row" style="margin-top:8px"><button class="btn" data-act="fres">補正をリセット</button><button class="btn" data-act="fall">この補正を全写真に</button></div>`}}
+  else if(TAB==='text'){
+    const t=S.texts.find(x=>x.id===TSEL);
+    h=`<div class="row"><button class="btn pri" data-act="tadd">＋ 文字を追加</button>${t?'<button class="btn" data-act="tdel">この文字を削除</button>':''}</div>`;
+    if(!t)h+='<p class="empty">文字をタップすると編集できます。ドラッグで移動します。</p>';
+    else h+=`<textarea data-k="tt" rows="2">${esc(t.t)}</textarea>`+slider('ts','大きさ',20,200,1,t.s*1000)+
+      `<div class="row"><span class="lbl">書体</span>${Object.keys(FONTS).map(k=>`<button class="chip ${t.f===k?'on':''}" data-act="tf" data-v="${k}" style="font-family:${esc(FONTS[k])}">${FNAME[k]}</button>`).join('')}<button class="chip ${t.bold?'on':''}" data-act="tb">太字</button></div>
+      <div class="row"><span class="lbl">色</span>${TCOL.map(c=>`<button class="sw ${t.col===c?'on':''}" style="background:${c}" data-act="tc" data-v="${c}" aria-label="文字色 ${c}"></button>`).join('')}<input type="color" data-k="tcol" value="${t.col}" aria-label="好きな色"></div>
+      <div class="row"><span class="lbl">背景</span>${[['n','なし'],['w','白帯'],['k','黒帯']].map(([k,n])=>`<button class="chip ${t.bg===k?'on':''}" data-act="tbg" data-v="${k}">${n}</button>`).join('')}<button class="chip ${t.sh?'on':''}" data-act="tsh">影</button></div>`}
+  $('#panel').innerHTML=h}
+
+/* ---------- テンプレート適用 ---------- */
+function applyTpl(str,extra=[]){
+  const old=leaves(S.tree).map(l=>S.cells[l.id]?.p).filter(p=>p&&P.has(p));
+  const rest=S.pool.filter(p=>P.has(p)&&!old.includes(p)&&!extra.includes(p));
+  const list=[...old,...extra,...rest];
+  S.tpl=str;S.tree=parse(str);S.cells={};leaves(S.tree).forEach((l,i)=>S.cells[l.id]={p:list[i]||null,z:1,cx:.5,cy:.5});SEL=null}
+
+/* ---------- 写真の読み込み ---------- */
+const fi=$('#fi');
+function pick(target){pickTarget=target;fi.click()}
+fi.addEventListener('change',async()=>{
+  const files=[...fi.files];fi.value='';if(!files.length)return;
+  toast(`${files.length}枚を読み込み中…`);const ids=[];let bad=0;
+  for(const f of files){const id=uid();try{await addPhoto(f,id);ids.push(id)}catch(e){bad++}}
+  if(!ids.length){toast('読み込めませんでした');return}
+  snap();S.pool.push(...ids);
+  const q=[...ids];
+  if(pickTarget&&LR.has(pickTarget)){Object.assign(cell(pickTarget),{p:q.shift(),z:1,cx:.5,cy:.5})}
+  const empt=leaves(S.tree).filter(l=>!hasPhoto(S.cells[l.id]));
+  for(const l of empt){if(!q.length)break;Object.assign(cell(l.id),{p:q.shift(),z:1,cx:.5,cy:.5})}
+  if(q.length&&!pickTarget){const used=leaves(S.tree).filter(l=>hasPhoto(S.cells[l.id])).length,n=Math.min(used+q.length,20);
+    applyTpl(tplFor(n),q);tplN=n>9?'10+':n;toast(`${n}枚用のレイアウトに切り替えました`)}
+  else toast(bad?`${ids.length}枚追加（${bad}枚は読めませんでした）`:`${ids.length}枚追加しました`);
+  pickTarget=null;commit()});
+
+/* ---------- ジェスチャー ---------- */
+const ptrs=new Map();let G=null;const ghost=$('#ghost');
+function showGhost(pid,x,y){const p=P.get(pid);ghost.style.backgroundImage=p&&p.url?`url(${p.url})`:'';ghost.style.display='block';moveGhost(x,y)}
+function moveGhost(x,y){ghost.style.transform=`translate(${x-42}px,${y-42}px)`;const c=document.elementFromPoint(x,y)?.closest('.cell');
+  cellEls.forEach(el=>el.classList.toggle('drop',el===c))}
+function endGhost(x,y){ghost.style.display='none';cellEls.forEach(el=>el.classList.remove('drop'));const c=document.elementFromPoint(x,y)?.closest('.cell');return c?c.dataset.id:null}
+stage.addEventListener('pointerdown',e=>{
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const ce=e.target.closest('.cell'),dv=e.target.closest('.dv'),tx=e.target.closest('.txt');
+  if(ptrs.size===2&&G&&G.type==='cell'){clearTimeout(G.lt);G.pinch=true;G.moved=true;return}
+  if(ptrs.size>1)return;
+  if(dv){const s=SI.get(dv.dataset.sid);if(s){snap();G={type:'dv',s}}return}
+  if(tx){const t=S.texts.find(x=>x.id===tx.dataset.tid);if(TSEL!==t.id||TAB!=='text'){TSEL=t.id;SEL=null;TAB='text';render();renderPanel()}G={type:'tx',t,snapped:false};return}
+  if(ce){const id=ce.dataset.id;G={type:'cell',id,sx:e.clientX,sy:e.clientY,t0:Date.now(),moved:false,snapped:false};
+    if(hasPhoto(cell(id)))G.lt=setTimeout(()=>{if(G&&G.id===id&&!G.moved&&ptrs.size===1){G.swap=true;SEL=null;render();showGhost(cell(id).p,G.sx,G.sy);navigator.vibrate?.(10)}},420);return}
+  G={type:'bg'}});
+window.addEventListener('pointermove',e=>{
+  const pr=ptrs.get(e.pointerId);if(!G)return;const cur={x:e.clientX,y:e.clientY};
+  if(G.type==='tray'){if(!G.drag&&Math.hypot(cur.x-G.sx,cur.y-G.sy)>12&&(Math.abs(cur.y-G.sy)>Math.abs(cur.x-G.sx)||G.free)){G.drag=true;showGhost(G.pid,cur.x,cur.y)}if(G.drag)moveGhost(cur.x,cur.y);return}
+  if(!pr)return;
+  const prev={...pr};ptrs.set(e.pointerId,cur);
+  if(G.type==='dv'){const s=G.s,n=s.n,g=S.gap*Math.min(VW,VH),rc=stage.getBoundingClientRect();
+    const pos=n.d==='r'?cur.x-rc.left:cur.y-rc.top,st=n.d==='r'?s.x:s.y,len=n.d==='r'?s.w:s.h,av=len-(s.ga+s.gb+1)*g;
+    n.r=clamp((pos-st-g/2-s.ga*g)/av,.08,.92);render();return}
+  if(G.type==='tx'){if(!G.snapped){snap();G.snapped=true}G.t.x=clamp(G.t.x+(cur.x-prev.x)/VW,0,1);G.t.y=clamp(G.t.y+(cur.y-prev.y)/VH,0,1);render();return}
+  if(G.type!=='cell')return;
+  if(G.swap){moveGhost(cur.x,cur.y);return}
+  const c=cell(G.id),r=LR.get(G.id);
+  if(!G.moved&&Math.hypot(cur.x-G.sx,cur.y-G.sy)>7){G.moved=true;clearTimeout(G.lt)}
+  if(!G.moved||!hasPhoto(c)||!r)return;
+  if(!G.snapped){snap();G.snapped=true}
+  const b=imgBox(c,r);
+  if(G.pinch&&ptrs.size===2){const ps=[...ptrs.values()],other=ps.find(p=>p!==cur)||ps[0];
+    const d1=Math.hypot(cur.x-other.x,cur.y-other.y),d0=Math.hypot(prev.x-other.x,prev.y-other.y);
+    if(d0>4)c.z=clamp(c.z*d1/d0,1,8);const nb=imgBox(c,r);c.cx-=(cur.x-prev.x)/2/nb.dw;c.cy-=(cur.y-prev.y)/2/nb.dh}
+  else{c.cx-=(cur.x-prev.x)/b.dw;c.cy-=(cur.y-prev.y)/b.dh}
+  placeImg(G.id)});
+function up(e){
+  const had=ptrs.delete(e.pointerId);if(!G)return;
+  if(G.type==='tray'){const g=G;G=null;if(g.drag){const id=endGhost(e.clientX,e.clientY);if(id&&e.type!=='pointercancel'){snap();Object.assign(cell(id),{p:g.pid,z:1,cx:.5,cy:.5});SEL=id;commit()}}
+    else if(e.type!=='pointercancel')trayTap(g.pid);return}
+  if(!had)return;
+  if(ptrs.size>0){return}
+  const g=G;G=null;
+  if(g.type==='dv'||g.type==='tx'){commit();return}
+  if(g.type==='bg'){if(SEL||TSEL){SEL=TSEL=null;render();renderPanel()}return}
+  if(g.type==='cell'){clearTimeout(g.lt);
+    if(g.swap){const id=endGhost(e.clientX,e.clientY);if(id&&id!==g.id){snap();const a=S.cells[g.id];S.cells[g.id]=cell(id);S.cells[id]=a;SEL=id;commit();toast('入れ替えました')}else render();return}
+    if(g.moved){saveSoon();renderTray();return}
+    if(!hasPhoto(cell(g.id))){SEL=g.id;TSEL=null;render();pick(g.id);return}
+    SEL=SEL===g.id?null:g.id;TSEL=null;render();if(TAB==='adjust'||TAB==='text'){if(TAB==='text')TAB='layout';renderPanel()}}}
+window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
+document.addEventListener('gesturestart',e=>e.preventDefault());
+
+/* トレイ操作 */
+function trayTap(pid){
+  if(delMode){snap();S.pool=S.pool.filter(p=>p!==pid);for(const k in S.cells)if(S.cells[k].p===pid)S.cells[k].p=null;commit();return}
+  let target=SEL&&LR.has(SEL)?SEL:leaves(S.tree).find(l=>!hasPhoto(S.cells[l.id]))?.id;
+  if(!target){toast('入れたい枠をタップしてから写真を選んでください');return}
+  snap();Object.assign(cell(target),{p:pid,z:1,cx:.5,cy:.5});commit()}
+$('#tray').addEventListener('pointerdown',e=>{
+  const th=e.target.closest('[data-pid]');if(!th)return;
+  G={type:'tray',pid:th.dataset.pid,sx:e.clientX,sy:e.clientY,drag:false,free:getComputedStyle(th).touchAction==='none'}});
+$('#tray').addEventListener('click',e=>{const t=e.target.closest('[data-tr]');if(!t)return;
+  if(t.dataset.tr==='add')pick(null);else{delMode=!delMode;renderTray()}});
+
+/* セルバー */
+$('#cbar').addEventListener('click',e=>{
+  const b=e.target.closest('[data-cb]');if(!b||!SEL)return;const a=b.dataset.cb,c=cell(SEL);
+  if(a==='close'){SEL=null;render();return}
+  if(a==='pick'){pick(SEL);return}
+  if(a==='adj'){TAB='adjust';render();renderPanel();return}
+  if(['rot','flip','fit','clr'].includes(a)&&!hasPhoto(c)){toast('この枠には写真がありません');return}
+  snap();
+  if(a==='rot'){const m=PM(c.p);m.rot=(m.rot+90)%360;c.z=1;c.cx=c.cy=.5}
+  else if(a==='flip'){const m=PM(c.p);m.flip=!m.flip;c.cx=1-c.cx}
+  else if(a==='fit'){c.z=1;c.cx=c.cy=.5}
+  else if(a==='clr'){c.p=null}
+  else if(a==='sr'||a==='sc'){const leaf=leaves(S.tree).find(l=>l.id===SEL),nl={id:uid(),k:'L'};
+    S.tree=replaceNode(S.tree,SEL,{id:uid(),k:'S',d:a==='sr'?'r':'c',r:.5,a:leaf,b:nl});
+    const free=S.pool.find(p=>P.has(p)&&!usedCount(p));S.cells[nl.id]={p:free||null,z:1,cx:.5,cy:.5};S.tpl=''}
+  else if(a==='del'){const par=parentOf(S.tree,SEL);if(!par){UND.pop();toast('最後の枠は削除できません');return}
+    const sib=par.a.id===SEL?par.b:par.a;S.tree=replaceNode(S.tree,par.id,sib);delete S.cells[SEL];SEL=null;S.tpl=''}
+  commit()});
+
+/* パネル操作 */
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;render();renderPanel()});
+$('#panel').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,v=b.dataset.v,t=S.texts.find(x=>x.id===TSEL);
+  if(a==='tn'){tplN=v==='10+'?v:+v;renderPanel();return}
+  snap();
+  if(a==='tpl')applyTpl(v);
+  else if(a==='shuffle'){const ls=leaves(S.tree),ps=ls.map(l=>S.cells[l.id]?.p||null);for(let i=ps.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ps[i],ps[j]]=[ps[j],ps[i]]}ls.forEach((l,i)=>Object.assign(cell(l.id),{p:ps[i],z:1,cx:.5,cy:.5}))}
+  else if(a==='even'){if(S.tpl){const ps=leaves(S.tree).map(l=>S.cells[l.id]);S.tree=parse(S.tpl);S.cells={};leaves(S.tree).forEach((l,i)=>S.cells[l.id]=ps[i]||{p:null,z:1,cx:.5,cy:.5})}else{const f=n=>{if(n.k==='S'){n.r=.5;f(n.a);f(n.b)}};f(S.tree)}}
+  else if(a==='ratio')S.ratio=v.split(',').map(Number);
+  else if(a==='bg')S.bg=v;
+  else if(a==='pre')PM(selPhoto()).p=v;
+  else if(a==='fres')Object.assign(PM(selPhoto()),{b:0,c:0,s:0,w:0,p:'none'});
+  else if(a==='fall'){const m=PM(selPhoto());S.pool.forEach(id=>Object.assign(PM(id),{b:m.b,c:m.c,s:m.s,w:m.w,p:m.p}));toast('全写真に適用しました')}
+  else if(a==='tadd'){const id=uid();S.texts.push({id,t:'テキスト',x:.5,y:.5,s:.07,col:'#ffffff',f:'g',bold:true,bg:'n',sh:true});TSEL=id;SEL=null}
+  else if(t&&a==='tdel'){S.texts=S.texts.filter(x=>x.id!==t.id);TSEL=null}
+  else if(t&&a==='tf')t.f=v;else if(t&&a==='tb')t.bold=!t.bold;else if(t&&a==='tc')t.col=v;else if(t&&a==='tbg')t.bg=v;else if(t&&a==='tsh')t.sh=!t.sh;
+  else UND.pop();
+  commit()});
+let sliding=false;
+$('#panel').addEventListener('input',e=>{
+  const k=e.target.dataset.k;if(!k)return;if(!sliding){snap();sliding=true}
+  const v=e.target.value,n=+v,t=S.texts.find(x=>x.id===TSEL),out=e.target.nextElementSibling;
+  if(out&&out.tagName==='OUTPUT')out.textContent=Math.round(n);
+  if(k==='gap'||k==='pad'||k==='rad')S[k]=n/100;
+  else if(k==='bgc'){S.bg=v}
+  else if(k[0]==='f'&&k.length===2){const pid=selPhoto();if(pid)PM(pid)[k[1]]=n}
+  else if(t&&k==='tt')t.t=v;else if(t&&k==='ts')t.s=n/1000;else if(t&&k==='tcol')t.col=v;
+  render()});
+$('#panel').addEventListener('change',()=>{sliding=false;saveSoon();renderTray()});
+$('#panel').addEventListener('focusout',()=>{sliding=false});
+
+/* ヘッダー */
+$('#bAdd').onclick=()=>pick(null);$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;
+$('#bNew').onclick=()=>{snap();const r=S.ratio;S=fresh();S.ratio=r;SEL=TSEL=null;tplN=4;commit();toast('新規にしました（↶で元に戻せます）')};
+
+/* ---------- 書き出し ---------- */
+let XS=3072,XF='jpeg',outBlob=null,outUrl=null;
+function syncExp(){document.querySelectorAll('[data-xs]').forEach(b=>b.classList.toggle('on',+b.dataset.xs===XS));document.querySelectorAll('[data-xf]').forEach(b=>b.classList.toggle('on',b.dataset.xf===XF))}
+$('#bExp').onclick=()=>{if(!S.pool.length){toast('先に写真を追加してください');return}syncExp();$('#mExp').classList.add('on')};
+$('#mExp').addEventListener('click',e=>{const s=e.target.closest('[data-xs]'),f=e.target.closest('[data-xf]');if(s)XS=+s.dataset.xs;if(f)XF=f.dataset.xf;syncExp()});
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-close]'))m.classList.remove('on')}));
+async function exportImage(long,fmt){
+  const[rw,rh]=S.ratio;let W,H;if(rw>=rh){W=long;H=Math.round(long*rh/rw)}else{H=long;W=Math.round(long*rw/rh)}
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');
+  x.fillStyle=S.bg;x.fillRect(0,0,W,H);
+  const m=Math.min(W,H),g=S.gap*m,p=S.pad*m,rad=S.rad*m,L=[];lay(S.tree,p,p,W-2*p,H-2*p,g,L);
+  const cache=new Map();
+  for(const r of L){const c=S.cells[r.id];if(!hasPhoto(c))continue;
+    let src=cache.get(c.p);if(!src){const pm=PM(c.p),img=await loadImg(P.get(c.p).src);src=rotCanvas(img,pm.rot,pm.flip,Math.min(4096,long*1.5));cache.set(c.p,src)}
+    const cw=Math.max(1,Math.round(r.w)),ch=Math.max(1,Math.round(r.h)),tc=document.createElement('canvas');tc.width=cw;tc.height=ch;const tx=tc.getContext('2d');
+    tx.imageSmoothingQuality='high';const b=imgBox(c,{w:cw,h:ch});tx.drawImage(src,b.l,b.t,b.dw,b.dh);filt(tx,cw,ch,PM(c.p));
+    x.save();rr(x,r.x,r.y,r.w,r.h,rad);x.clip();x.drawImage(tc,r.x,r.y,r.w,r.h);x.restore();tc.width=tc.height=0}
+  for(const t of S.texts){const fs=t.s*W,lines=(t.t||'').split('\n'),lh=fs*1.25;x.font=`${t.bold?700:400} ${fs}px ${FONTS[t.f]}`;
+    const lw=Math.max(...lines.map(l=>x.measureText(l).width)),bw=lw+1.1*fs,bh=lines.length*lh+.6*fs,cx=t.x*W,cy=t.y*H;
+    if(t.bg!=='n'){x.fillStyle=t.bg==='w'?'rgba(255,255,255,.9)':'rgba(0,0,0,.72)';rr(x,cx-bw/2,cy-bh/2,bw,bh,.35*fs);x.fill()}
+    x.save();if(t.sh&&t.bg==='n'){x.shadowColor='rgba(0,0,0,.45)';x.shadowBlur=.18*fs;x.shadowOffsetY=.04*fs}
+    x.fillStyle=t.col;x.textAlign='center';x.textBaseline='middle';lines.forEach((l,i)=>x.fillText(l,cx,cy-(lines.length-1)*lh/2+i*lh));x.restore()}
+  cache.forEach(c=>{c.width=c.height=0});
+  return new Promise(res=>cv.toBlob(b=>{cv.width=cv.height=0;res(b)},fmt==='png'?'image/png':'image/jpeg',.92))}
+$('#xGo').onclick=async()=>{
+  const b=$('#xGo');b.disabled=true;b.textContent='作成中…';
+  try{outBlob=await exportImage(XS,XF);if(!outBlob)throw 0;if(outUrl)URL.revokeObjectURL(outUrl);outUrl=URL.createObjectURL(outBlob);
+    const name='collage-'+new Date().toLocaleDateString('sv').replace(/-/g,'')+'.'+(XF==='png'?'png':'jpg');
+    $('#outImg').src=outUrl;outBlob.name=name;
+    $('#mExp').classList.remove('on');$('#mOut').classList.add('on')}
+  catch(e){toast('作成に失敗しました。サイズを小さくして再度お試しください')}
+  b.disabled=false;b.textContent='画像を作成'};
+$('#oShare').onclick=async()=>{
+  let dl=null;try{dl=window.claude&&await window.claude.use('downloads')}catch(e){}
+  if(dl){try{await dl.save({filename:outBlob.name,data:outBlob});toast('保存しました');return}catch(e){if(e&&e.code==='declined')return;if(e&&e.code==='rate_limited'){toast('少し待ってからもう一度押してください');return}}}
+  try{const f=new File([outBlob],outBlob.name,{type:outBlob.type});if(!navigator.canShare||!navigator.canShare({files:[f]}))throw 0;await navigator.share({files:[f]})}
+  catch(e){if(e&&e.name==='AbortError')return;toast('この画面では保存ボタンが使えません。画像を長押しして保存してください')}};
+/* ---------- 端末内への自動保存 ---------- */
+let db=null,saved=new Set(),st;
+const idbOpen=()=>new Promise((res,rej)=>{const r=indexedDB.open('collage-kobo',1);r.onupgradeneeded=()=>{r.result.createObjectStore('ph');r.result.createObjectStore('kv')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const tx=(store,mode,fn)=>new Promise((res,rej)=>{const t=db.transaction(store,mode),q=fn(t.objectStore(store));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)});
+function saveSoon(){clearTimeout(st);st=setTimeout(save,700)}
+async function save(){if(!db)return;try{
+  await tx('kv','readwrite',s=>s.put(JSON.stringify(S),'state'));
+  for(const id of S.pool)if(!saved.has(id)&&P.has(id)){await tx('ph','readwrite',s=>s.put(P.get(id).blob,id));saved.add(id)}
+  const keys=await tx('ph','readonly',s=>s.getAllKeys());const keep=new Set([...S.pool,...UND.slice(-10).flatMap(j=>JSON.parse(j).pool)]);
+  for(const k of keys||[])if(!keep.has(k)){await tx('ph','readwrite',s=>s.delete(k));saved.delete(k)}}catch(e){}}
+async function restore(){try{db=await idbOpen();const js=await tx('kv','readonly',s=>s.get('state'));if(!js)return;const s=JSON.parse(js);
+  for(const id of s.pool){try{const bl=await tx('ph','readonly',q=>q.get(id));if(bl){await addPhoto(bl,id);saved.add(id)}}catch(e){}}
+  s.pool=s.pool.filter(id=>P.has(id));S=s;const n=leaves(S.tree).length;tplN=n>9?'10+':n;if(S.pool.length)toast('前回の作業を復元しました')}catch(e){db=null}}
+
+renderPanel();renderTray();render();
+restore().then(()=>{render();renderPanel();renderTray()});
+try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{})}catch(e){}
+}
+</script>
+</body>
+</html>
